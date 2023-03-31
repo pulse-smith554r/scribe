@@ -157,13 +157,11 @@ contract Scribe is IScribe, IScribeAuth, Auth, Toll {
 
         address feed = pubKey.toAddress();
 
-        if (!_feeds[feed].isZeroPoint()) {
-            return;
+        if (_feeds[feed].isZeroPoint()) {
+            emit FeedLifted(msg.sender, feed);
+            _feeds[feed] = pubKey;
+            _feedsTouched.push(feed);
         }
-
-        emit FeedLifted(msg.sender, feed);
-        _feeds[feed] = pubKey;
-        _feedsTouched.push(feed);
     }
 
     function lift(LibSecp256k1.Point[] memory pubKeys) external auth {
@@ -172,13 +170,11 @@ contract Scribe is IScribe, IScribeAuth, Auth, Toll {
 
             address feed = pubKeys[i].toAddress();
 
-            if (!_feeds[feed].isZeroPoint()) {
-                continue;
+            if (_feeds[feed].isZeroPoint()) {
+                emit FeedLifted(msg.sender, feed);
+                _feeds[feed] = pubKeys[i];
+                _feedsTouched.push(feed);
             }
-
-            emit FeedLifted(msg.sender, feed);
-            _feeds[feed] = pubKeys[i];
-            _feedsTouched.push(feed);
         }
     }
 
@@ -201,30 +197,30 @@ contract Scribe is IScribe, IScribeAuth, Auth, Toll {
     function _drop(LibSecp256k1.Point memory pubKey) internal virtual {
         address feed = pubKey.toAddress();
 
-        // @todo Should be idempotent wrt event emission?
-
-        emit FeedDropped(msg.sender, feed);
-        delete _feeds[feed];
+        if (!_feeds[feed].isZeroPoint()) {
+            emit FeedDropped(msg.sender, feed);
+            delete _feeds[feed];
+        }
     }
 
     function _drop(LibSecp256k1.Point[] memory pubKeys) internal virtual {
         for (uint i; i < pubKeys.length; i++) {
             address feed = pubKeys[i].toAddress();
 
-            if (_feeds[feed].isZeroPoint()) {
-                continue;
+            if (!_feeds[feed].isZeroPoint()) {
+                emit FeedDropped(msg.sender, feed);
+                delete _feeds[feed];
             }
-
-            emit FeedDropped(msg.sender, feed);
-            delete _feeds[feed];
         }
     }
 
     function _setBar(uint8 bar_) internal virtual {
         require(bar_ != 0);
 
-        emit BarUpdated(msg.sender, bar, bar_);
-        bar = bar_;
+        if (bar != bar_) {
+            emit BarUpdated(msg.sender, bar, bar_);
+            bar = bar_;
+        }
     }
 
     function _constructSchnorrMessage(PokeData memory pokeData)
