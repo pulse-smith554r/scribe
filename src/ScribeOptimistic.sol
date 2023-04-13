@@ -26,11 +26,13 @@ contract ScribeOptimistic is IScribeOptimistic, Scribe {
     /// @inheritdoc IScribeOptimistic
     uint16 public opChallengePeriod;
 
+    // @todo Make to uint8 index.
     /// @inheritdoc IScribeOptimistic
     address public opFeed;
 
     /// @inheritdoc IScribeOptimistic
-    bytes32 public opCommitment;
+    bytes32 public opCommitment; // @todo Can be less, easily hash of uint160.
+    //                                    Even less due to time constraint via challenge period.
 
     PokeData private _opPokeData;
 
@@ -59,6 +61,18 @@ contract ScribeOptimistic is IScribeOptimistic, Scribe {
     // - usrPokeData : PokeData calldata given by user.
     //
     // - opPokeData  : _opPokeData memory cache.
+
+    // Signature: opPoke((uint128,uint32),(address[],bytes32,address),(uint8,bytes32,bytes32))
+    // Calldata:
+    // [0x00]  pokeData.val
+    // [0x20]  pokeData.age
+    // [0x40]  offset(schnorrData)    (= 0xc0)
+    // [0x60]  ecdsaData.v
+    // [0x80]  ecdsaData.r
+    // [0xa0]  ecdsaData.s
+    // [0xc0]  len(schnorrData.signers)
+    // [0xe0]  schnorrData.signature
+    // [0x100] schnorrData.commitment
 
     /// @inheritdoc IScribeOptimistic
     function opPoke(
@@ -109,7 +123,9 @@ contract ScribeOptimistic is IScribeOptimistic, Scribe {
         //       Use assembly, overwrite everything from solc (scratch space, etc)
         //       _after_ everything else is done and no execution given back to solc.
         //       This should lower the memory usage because we overwrite already
-        //       allocated one and don't just expand the memory.
+        //       allocated memory and don't expand.
+
+        // schnorrData size == scratch space + zero word ;)
 
         bytes32 ecdsaMessage = constructOpPokeMessage(pokeData, schnorrData);
 
@@ -123,10 +139,13 @@ contract ScribeOptimistic is IScribeOptimistic, Scribe {
         }
 
         // Store the signer and bind them to their commitment.
+        // @todo Use index of public key to store opFeed. Find via feeds mappings.
+        //       Then store as uint8 and pack with opCommitment into one slot!
         opFeed = signer;
         opCommitment = _hashOf(schnorrData);
 
         // @todo Test for event emission.
+        // @todo Event emission needs whole schnorrData.
         emit OpPoked(
             msg.sender,
             signer,
@@ -134,42 +153,6 @@ contract ScribeOptimistic is IScribeOptimistic, Scribe {
             uint32(block.timestamp),
             opCommitment
         );
-
-        bytes32 digest;
-        assembly ("memory-safe") {
-            // -- Overwrite everything from solidity.
-
-            // Store message prefix in memory position 0.
-            // @todo Make constant. Equals "\x19Ethereum Signed Message:\n32".
-            mstore(
-                0,
-                0x19457468657265756d205369676e6564204d6573736167653a0a333200000000
-            )
-
-            // Load calldata into memory starting at slot 1.
-            calldatacopy(0x20, 0, calldatasize())
-
-            // Store wat in memory after calldata.
-            mstore(calldatasize(), wat)
-
-            // Hash everything
-            digest := keccak256(0, add(calldatasize(), 0x20))
-
-            // @todo Is not ok.
-            let ok := eq(digest, ecdsaMessage)
-            if ok { revert(0, 0) }
-            invalid()
-
-            // Calldata:
-            // [ 0: 32]  pokeData.val
-            // [ 32: 63] pokeData.age
-            // [ 64: 95] offset(schnorrData.signers)         ???
-            // [ 96:127] schnorrData.signature
-            // [128:159] schnorrData.commitment
-            // [160:191] len(schnorrData.signers)
-            // [192:123] schnorrData[0]
-            // [124:161] schnorrData[1] ...
-        }
     }
 
     // @todo Should opChallenge return bool to indicate whether challenge
@@ -221,13 +204,20 @@ contract ScribeOptimistic is IScribeOptimistic, Scribe {
 
             // Pay challenge bounty to caller.
             _payChallengeBountyTo(payable(msg.sender));
+
+            // @todo Emit event with err.
         }
     }
 
+    // @todo Naming totally off.
+    //       Use H(pokeMessage || schnorrMessage) ?!
+    //       This also allows more optimization in opPoke via calldata.
     function constructOpPokeMessage(
         PokeData memory pokeData,
         SchnorrSignatureData memory schnorrData
     ) public pure returns (bytes32) {
+        // @todo New format:
+        //       tag || wat || ... (in this case:) pokeData || schnorrData
         return keccak256(
             abi.encode(
                 "\x19Ethereum Signed Message:\n32",
@@ -382,6 +372,8 @@ contract ScribeOptimistic is IScribeOptimistic, Scribe {
                             PRIVATE HELPERS
     //////////////////////////////////////////////////////////////*/
 
+    // @todo rename etc.
+    //       Also whu encode when only in calldata?
     function _hashOf(SchnorrSignatureData calldata schnorrData)
         private
         pure
