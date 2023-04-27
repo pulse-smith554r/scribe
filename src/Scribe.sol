@@ -161,6 +161,11 @@ contract Scribe is IScribe, Auth, Toll {
         if (pokeData.age <= _pokeData.age) {
             revert StaleMessage(pokeData.age, _pokeData.age);
         }
+        // @todo Issue with future timestamps.
+        // Revert if pokeData is from the future.
+        if (pokeData.age > uint32(block.timestamp)) {
+            revert();
+        }
 
         // Revert if schnorrData does not prove integrity of pokeData.
         bool ok;
@@ -341,10 +346,6 @@ contract Scribe is IScribe, Auth, Toll {
     }
 
     /// @inheritdoc IScribe
-    /// @custom:invariant Result arrays do not contain duplicates.
-    ///                     (addrs, indexes) = feeds()
-    ///                         →   ∀x ∊ Address: count(x in addrs) <= 1
-    ///                           ⋀ ∀y ∊ uint: count(y in indexes) <= 1
     function feeds() external view returns (address[] memory, uint[] memory) {
         // Initiate arrays with upper limit length.
         uint upperLimitLength = _pubKeys.length;
